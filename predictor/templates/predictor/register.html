@@ -1,0 +1,69 @@
+{% extends "predictor/base.html" %}
+{% block title %}Register · Crop Yield Predictor{% endblock %}
+
+{% block content %}
+<div class="grid-auth">
+    <section class="card">
+        <span class="pill">Create Account</span>
+        <h1 class="card-title">Register</h1>
+        <p class="card-subtitle">Create an account to run crop productivity predictions and keep your history.</p>
+
+        <form method="post" novalidate>
+            {% csrf_token %}
+
+            {% if form.non_field_errors %}
+                <div class="alert alert-error" style="margin-bottom: 16px;">
+                    {% for error in form.non_field_errors %}{{ error }}{% endfor %}
+                </div>
+            {% endif %}
+
+            {% for field in form %}
+                <div class="field">
+                    <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                    {% if field.errors %}
+                        <ul class="error-list">
+                            {% for error in field.errors %}<li>{{ error }}</li>{% endfor %}
+                        </ul>
+                    {% endif %}
+                </div>
+            {% endfor %}
+
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary btn-full">Create Account</button>
+            </div>
+        </form>
+
+        <div class="auth-footer">
+            Already have an account? <a href="{% url 'login' %}">Sign in here</a>
+        </div>
+    </section>
+
+    <aside class="card card-hero">
+        <div>
+            <span class="pill pill-light">Pre-Trained ML Model</span>
+            <h2 class="card-title">Crop Productivity Forecasting</h2>
+            <p>Submit <strong>Year</strong>, <strong>District</strong>, <strong>Crop</strong>, and <strong>Area</strong> to generate an instant productivity estimate using your trained <code>crop_yield_model.pkl</code>.</p>
+        </div>
+
+        <ul class="spec-list">
+            <li class="spec-item">
+                <span class="spec-label">Algorithm</span>
+                <span class="spec-value">{{ model_info.algorithm }}</span>
+            </li>
+            <li class="spec-item">
+                <span class="spec-label">Decision Trees</span>
+                <span class="spec-value">{{ model_info.n_estimators }}</span>
+            </li>
+            <li class="spec-item">
+                <span class="spec-label">Inputs (X)</span>
+                <span class="spec-value">Year, District, Crop, Area</span>
+            </li>
+            <li class="spec-item">
+                <span class="spec-label">Output (y)</span>
+                <span class="spec-value">{{ model_info.target_column }}</span>
+            </li>
+        </ul>
+    </aside>
+</div>
+{% endblock %}

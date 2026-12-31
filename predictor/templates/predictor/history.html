@@ -1,0 +1,84 @@
+{% extends "predictor/base.html" %}
+{% block title %}Prediction History · Crop Yield Predictor{% endblock %}
+{% block main_class %}container-wide{% endblock %}
+
+{% block content %}
+<section class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <span class="pill mb-2"><i class="bi bi-clock-history me-1"></i>Saved Records</span>
+        <h1 class="h3 fw-bold mb-1">Prediction History</h1>
+        <p class="text-muted mb-0">Browse, filter, inspect, or delete your {{ total_count }} saved crop productivity prediction{{ total_count|pluralize }}.</p>
+    </div>
+    <a href="{% url 'input' %}" class="btn btn-agri"><i class="bi bi-plus-circle me-1"></i>New Prediction</a>
+</section>
+
+<section class="filter-panel mb-4">
+    <form method="get" class="row g-2 align-items-end">
+        <div class="col-12 col-sm-6 col-md-5">
+            <label for="historyQuery" class="form-label small fw-semibold mb-1">Search District or Crop</label>
+            <input id="historyQuery" name="q" type="search" class="form-control form-control-sm" value="{{ query }}" placeholder="Search saved predictions...">
+        </div>
+        <div class="col-6 col-sm-3 col-md-3">
+            <label for="historyYear" class="form-label small fw-semibold mb-1">Year</label>
+            <select id="historyYear" name="year" class="form-select form-select-sm">
+                <option value="">All Years</option>
+                {% for y in available_years %}
+                    <option value="{{ y }}" {% if selected_year == y|stringformat:"s" %}selected{% endif %}>{{ y }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-6 col-sm-3 col-md-4 d-flex gap-2">
+            <button type="submit" class="btn btn-agri btn-sm px-3">Filter</button>
+            <a href="{% url 'history' %}" class="btn btn-agri-outline btn-sm px-3">Reset</a>
+        </div>
+    </form>
+</section>
+
+<section class="chart-card table-card">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Prediction ID</th>
+                    <th>Year</th>
+                    <th>District</th>
+                    <th>Crop</th>
+                    <th class="text-end">Area</th>
+                    <th class="text-end">Predicted Productivity</th>
+                    <th>Prediction Date</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in records %}
+                    <tr>
+                        <td class="text-muted fw-semibold">#{{ item.pk }}</td>
+                        <td>{{ item.year }}</td>
+                        <td>{{ item.district_label }} <span class="text-muted small">({{ item.district_code }})</span></td>
+                        <td>{{ item.crop_label }} <span class="text-muted small">({{ item.crop_code }})</span></td>
+                        <td class="text-end">{{ item.area|floatformat:2 }}</td>
+                        <td class="text-end fw-bold text-agri">{{ item.predicted_productivity|floatformat:2 }}</td>
+                        <td class="text-muted">{{ item.created_at|date:"M d, Y H:i" }}</td>
+                        <td class="text-end">
+                            <div class="d-inline-flex gap-1">
+                                <a href="{% url 'output' item.pk %}" class="btn btn-sm btn-agri-outline">View</a>
+                                <form method="post" action="{% url 'delete_record' item.pk %}" class="m-0">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="next" value="{% url 'history' %}">
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td colspan="8" class="text-center text-muted py-5">
+                            No prediction records match your filter. <a href="{% url 'input' %}" class="fw-semibold">Create a new prediction</a>.
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}

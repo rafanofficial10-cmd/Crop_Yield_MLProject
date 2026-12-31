@@ -1,0 +1,120 @@
+{% extends "predictor/base.html" %}
+{% load static %}
+{% block title %}Model Performance · Crop Yield Predictor{% endblock %}
+{% block main_class %}container-wide{% endblock %}
+
+{% block content %}
+<section class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <span class="pill mb-2"><i class="bi bi-cpu me-1"></i>Model Evaluation</span>
+        <h1 class="h3 fw-bold mb-1">Random Forest Regression Performance</h1>
+        <p class="text-muted mb-0">
+            Actual evaluation metrics computed directly from <code>crop_yield_model.pkl</code> (no new model trained).
+        </p>
+    </div>
+    <a href="{% url 'input' %}" class="btn btn-agri"><i class="bi bi-calculator me-1"></i>Predict Productivity</a>
+</section>
+
+{% if not model_eval.available %}
+    <div class="upload-zone mb-4">
+        <h2 class="h6 fw-bold text-agri mb-1"><i class="bi bi-exclamation-circle me-1"></i>Dataset Needed for Live Metrics</h2>
+        <p class="small text-muted mb-2">{{ model_eval.reason }}</p>
+        <form method="post" action="{% url 'upload_dataset' %}" enctype="multipart/form-data" class="d-flex flex-wrap gap-2">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{% url 'model_performance' %}">
+            <input type="file" name="dataset_csv" accept=".csv" class="form-control form-control-sm" style="max-width: 340px;" required>
+            <button type="submit" class="btn btn-agri btn-sm px-3">Upload CSV &amp; Evaluate</button>
+        </form>
+    </div>
+{% else %}
+    <div class="alert alert-success small">
+        <i class="bi bi-check-circle-fill me-1"></i>
+        Evaluation scope: <strong>{{ model_eval.eval_scope }}</strong>.
+    </div>
+{% endif %}
+
+<section class="row g-3 mb-4">
+    <div class="col-6 col-lg-3">
+        <div class="metric-tile metric-tile-primary">
+            <div class="kpi-label">R² Score</div>
+            <div class="kpi-value">{% if model_eval.available %}{{ model_eval.metrics.r2 }}{% else %}—{% endif %}</div>
+            <div class="kpi-sub">{% if model_eval.available %}{{ model_eval.metrics.r2_percent }}% accuracy fit{% else %}Pending CSV{% endif %}</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="metric-tile">
+            <div class="kpi-label">Mean Absolute Error (MAE)</div>
+            <div class="kpi-value">{% if model_eval.available %}{{ model_eval.metrics.mae }}{% else %}—{% endif %}</div>
+            <div class="kpi-sub">Average absolute error</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="metric-tile">
+            <div class="kpi-label">Mean Squared Error (MSE)</div>
+            <div class="kpi-value">{% if model_eval.available %}{{ model_eval.metrics.mse }}{% else %}—{% endif %}</div>
+            <div class="kpi-sub">Squared error penalty</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="metric-tile">
+            <div class="kpi-label">Root Mean Squared Error (RMSE)</div>
+            <div class="kpi-value">{% if model_eval.available %}{{ model_eval.metrics.rmse }}{% else %}—{% endif %}</div>
+            <div class="kpi-sub">Error in productivity units</div>
+        </div>
+    </div>
+</section>
+
+<section class="row g-3 mb-4">
+    <div class="col-12 col-lg-7">
+        <div class="chart-card">
+            <h2 class="h6 fw-bold mb-1">Actual vs. Predicted Productivity</h2>
+            <p class="small text-muted mb-3">Sample points compared against the ideal diagonal line (y = x).</p>
+            <div class="chart-box-tall" style="position: relative;">
+                <canvas id="scatterChart"></canvas>
+                {% if not model_eval.available %}
+                    <div class="empty-chart-msg">
+                        <i class="bi bi-graph-up fs-2 mb-2 text-agri"></i>
+                        <div>Upload your CSV dataset to plot Actual vs. Predicted values.</div>
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-5">
+        <div class="chart-card">
+            <h2 class="h6 fw-bold mb-1">Feature Importance</h2>
+            <p class="small text-muted mb-3">Real Gini/variance importances extracted from <code>crop_yield_model.pkl</code>.</p>
+            <div class="chart-box-tall">
+                <canvas id="featureImpChart"></canvas>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="chart-card">
+    <h2 class="h6 fw-bold mb-3">Model Specification Summary</h2>
+    <div class="row g-2">
+        <div class="col-md-4"><div class="spec-item"><span class="spec-label">Algorithm</span><span class="spec-value">{{ model_info.algorithm }}</span></div></div>
+        <div class="col-md-4"><div class="spec-item"><span class="spec-label">Estimators</span><span class="spec-value">{{ model_info.n_estimators }} trees</span></div></div>
+        <div class="col-md-4"><div class="spec-item"><span class="spec-label">Target</span><span class="spec-value">{{ model_info.target_column }}</span></div></div>
+        <div class="col-md-4"><div class="spec-item"><span class="spec-label">Year Range</span><span class="spec-value">{{ model_info.year_range }}</span></div></div>
+        <div class="col-md-4"><div class="spec-item"><span class="spec-label">District Codes</span><span class="spec-value">{{ model_info.district_range }}</span></div></div>
+        <div class="col-md-4"><div class="spec-item"><span class="spec-label">Crop Codes</span><span class="spec-value">{{ model_info.crop_range }}</span></div></div>
+    </div>
+</section>
+
+{{ model_info.feature_importances|json_script:"model-feature-importance" }}
+{{ model_eval.scatter_points|json_script:"model-scatter-points" }}
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script src="{% static 'predictor/js/dashboard_charts.js' %}"></script>
+<script>
+    const featImp = JSON.parse(document.getElementById("model-feature-importance").textContent);
+    const scatterPts = JSON.parse(document.getElementById("model-scatter-points").textContent);
+    window.CropDashboard.renderFeatureImportance("featureImpChart", featImp);
+    window.CropDashboard.renderScatter("scatterChart", scatterPts);
+</script>
+{% endblock %}

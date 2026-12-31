@@ -1,0 +1,413 @@
+{% extends "predictor/base.html" %}
+{% load static %}
+{% block title %}Dashboard · Crop Yield Predictor{% endblock %}
+{% block main_class %}container-wide{% endblock %}
+
+{% block content %}
+<!-- Hero Header -->
+<section class="dash-hero mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+        <div>
+            <div class="small text-uppercase fw-semibold mb-1" style="color: #bbf7d0; letter-spacing: 0.06em;">
+                <i class="bi bi-flower1 me-1"></i>Kerala Crop Statistics Analytics
+            </div>
+            <h1 class="h3 fw-bold mb-1">Crop Yield Predictor Dashboard</h1>
+            <p class="mb-0 opacity-75">
+                Interactive agricultural insights, Random Forest performance metrics, and your prediction history.
+            </p>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <a href="{% url 'input' %}" class="btn btn-light px-3">
+                <i class="bi bi-calculator me-1"></i>Predict Productivity
+            </a>
+            <button class="btn btn-outline-light px-3" type="button" data-bs-toggle="collapse" data-bs-target="#csvUploadPanel" aria-expanded="{% if not dashboard.dataset_available %}true{% else %}false{% endif %}">
+                <i class="bi bi-upload me-1"></i>{% if dashboard.dataset_available %}Update CSV{% else %}Upload Dataset CSV{% endif %}
+            </button>
+        </div>
+    </div>
+</section>
+
+<!-- Dataset Upload / Status Panel -->
+<div class="collapse {% if not dashboard.dataset_available %}show{% endif %} mb-4" id="csvUploadPanel">
+    <div class="upload-zone">
+        <div class="row g-3 align-items-center">
+            <div class="col-lg-7">
+                <h2 class="h6 fw-bold text-agri mb-1">
+                    <i class="bi bi-file-earmark-spreadsheet-fill me-1"></i>
+                    {% if dashboard.dataset_available %}
+                        Active Dataset: {{ dashboard.dataset_meta.filename }} ({{ dashboard.dataset_meta.clean_rows }} valid rows)
+                    {% else %}
+                        Connect Your Kerala Crop Statistics CSV Dataset
+                    {% endif %}
+                </h2>
+                <p class="small text-muted mb-0">
+                    {% if dashboard.dataset_error %}
+                        <span class="text-danger fw-semibold">{{ dashboard.dataset_error }}</span><br>
+                    {% endif %}
+                    Upload your <code>.csv</code> file (columns: <code>Year</code>, <code>District</code>, <code>Crop</code>, <code>Area</code>, <code>Productivity</code>, optional <code>Production</code>) or place it at
+                    <code>{% if dashboard.dataset_meta.path %}{{ dashboard.dataset_meta.path }}{% else %}{{ dashboard.dataset_meta.expected_path }}{% endif %}</code>.
+                    Once loaded, all KPIs, charts, rankings, Kerala label names, and real R²/MAE/MSE/RMSE metrics update automatically.
+                </p>
+            </div>
+            <div class="col-lg-5">
+                <form method="post" action="{% url 'upload_dataset' %}" enctype="multipart/form-data" class="d-flex flex-column flex-sm-row gap-2">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{% url 'dashboard' %}">
+                    <input type="file" name="dataset_csv" accept=".csv" class="form-control form-control-sm" required>
+                    <button type="submit" class="btn btn-agri btn-sm px-3 text-nowrap">
+                        <i class="bi bi-cloud-arrow-up me-1"></i>Load CSV
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 1. Overview KPI Cards -->
+<section class="row g-3 mb-4" aria-label="Dashboard overview cards">
+    <div class="col-12 col-sm-6 col-xl-3">
+        <div class="kpi-card d-flex align-items-center justify-content-between gap-3">
+            <div>
+                <div class="kpi-label">Total Crop Records</div>
+                <div class="kpi-value" id="kpiRecords">—</div>
+                <div class="kpi-sub">
+                    {% if dashboard.dataset_available %}{{ dashboard.dataset_meta.filename }}{% else %}Awaiting CSV{% endif %}
+                </div>
+            </div>
+            <div class="kpi-icon"><i class="bi bi-database-fill"></i></div>
+        </div>
+    </div>
+    <div class="col-12 col-sm-6 col-xl-3">
+        <div class="kpi-card d-flex align-items-center justify-content-between gap-3">
+            <div>
+                <div class="kpi-label">Total Districts</div>
+                <div class="kpi-value" id="kpiDistricts">—</div>
+                <div class="kpi-sub">Active in selection</div>
+            </div>
+            <div class="kpi-icon"><i class="bi bi-geo-alt-fill"></i></div>
+        </div>
+    </div>
+    <div class="col-12 col-sm-6 col-xl-3">
+        <div class="kpi-card d-flex align-items-center justify-content-between gap-3">
+            <div>
+                <div class="kpi-label">Total Crop Types</div>
+                <div class="kpi-value" id="kpiCrops">—</div>
+                <div class="kpi-sub">Distinct crops</div>
+            </div>
+            <div class="kpi-icon"><i class="bi bi-tree-fill"></i></div>
+        </div>
+    </div>
+    <div class="col-12 col-sm-6 col-xl-3">
+        <div class="kpi-card d-flex align-items-center justify-content-between gap-3">
+            <div>
+                <div class="kpi-label">Avg. Crop Productivity</div>
+                <div class="kpi-value" id="kpiAvgProd">—</div>
+                <div class="kpi-sub">Mean across filtered rows</div>
+            </div>
+            <div class="kpi-icon"><i class="bi bi-graph-up-arrow"></i></div>
+        </div>
+    </div>
+</section>
+
+<!-- 4. Interactive Filters & Search -->
+<section class="filter-panel mb-4" aria-label="Filters and search">
+    <form id="dashboardFilterForm" method="get" class="row g-2 align-items-end">
+        <div class="col-6 col-md-2">
+            <label for="filterYear" class="form-label small fw-semibold mb-1">Year</label>
+            <select id="filterYear" name="year" class="form-select form-select-sm" {% if not dashboard.dataset_available %}disabled{% endif %}>
+                <option value="">All Years</option>
+                {% for y in dashboard.filters.years %}
+                    <option value="{{ y }}" {% if dashboard.filters.selected.year == y|stringformat:"s" %}selected{% endif %}>{{ y }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-6 col-md-3">
+            <label for="filterDistrict" class="form-label small fw-semibold mb-1">District</label>
+            <select id="filterDistrict" name="district" class="form-select form-select-sm" {% if not dashboard.dataset_available %}disabled{% endif %}>
+                <option value="">All Districts</option>
+                {% for d in dashboard.filters.districts %}
+                    <option value="{{ d }}" {% if dashboard.filters.selected.district == d %}selected{% endif %}>{{ d }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-6 col-md-2">
+            <label for="filterCrop" class="form-label small fw-semibold mb-1">Crop</label>
+            <select id="filterCrop" name="crop" class="form-select form-select-sm" {% if not dashboard.dataset_available %}disabled{% endif %}>
+                <option value="">All Crops</option>
+                {% for c in dashboard.filters.crops %}
+                    <option value="{{ c }}" {% if dashboard.filters.selected.crop == c %}selected{% endif %}>{{ c }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-6 col-md-3">
+            <label for="filterSearch" class="form-label small fw-semibold mb-1">Search Crop or District</label>
+            <input id="filterSearch" name="q" type="search" class="form-control form-control-sm" value="{{ dashboard.filters.selected.q }}" placeholder="e.g. Rice, Thrissur..." {% if not dashboard.dataset_available %}disabled{% endif %}>
+        </div>
+        <div class="col-12 col-md-2 d-flex gap-2">
+            <button type="submit" class="btn btn-agri btn-sm flex-grow-1" {% if not dashboard.dataset_available %}disabled{% endif %}>
+                <i class="bi bi-funnel me-1"></i>Apply
+            </button>
+            <button type="button" id="resetFiltersBtn" class="btn btn-agri-outline btn-sm" {% if not dashboard.dataset_available %}disabled{% endif %} title="Reset filters">
+                <i class="bi bi-arrow-counterclockwise"></i>
+            </button>
+        </div>
+    </form>
+    <div id="filterStatus" class="small text-agri mt-1"></div>
+</section>
+
+<!-- 2. Interactive Charts -->
+<section class="row g-3 mb-4" aria-label="Data visualizations">
+    <div class="col-12 col-lg-7">
+        <div class="chart-card">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <div>
+                    <h2 class="h6 fw-bold mb-0"><i class="bi bi-activity text-agri me-1"></i>Year-wise Productivity Analysis</h2>
+                    <div class="small text-muted">Average productivity trend (1952 – 2023)</div>
+                </div>
+            </div>
+            <div class="chart-box">
+                <canvas id="yearlyChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-5">
+        <div class="chart-card">
+            <div class="mb-3">
+                <h2 class="h6 fw-bold mb-0"><i class="bi bi-pie-chart-fill text-agri me-1"></i>Crop Distribution</h2>
+                <div class="small text-muted">Share of records across crop types</div>
+            </div>
+            <div class="chart-box">
+                <canvas id="pieChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-7">
+        <div class="chart-card">
+            <div class="mb-3">
+                <h2 class="h6 fw-bold mb-0"><i class="bi bi-bar-chart-fill text-agri me-1"></i>Crop-wise Productivity Comparison</h2>
+                <div class="small text-muted">Average productivity per crop</div>
+            </div>
+            <div class="chart-box-tall">
+                <canvas id="cropChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-5">
+        <div class="chart-card">
+            <div class="mb-3">
+                <h2 class="h6 fw-bold mb-0"><i class="bi bi-geo-fill text-agri me-1"></i>District-wise Production Analysis</h2>
+                <div class="small text-muted">
+                    {% if dashboard.dataset_meta.production_source %}{{ dashboard.dataset_meta.production_source }}{% else %}Total production by district{% endif %}
+                </div>
+            </div>
+            <div class="chart-box-tall">
+                <canvas id="districtChart"></canvas>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- 3. Top & Lowest Crop Analysis + Highest District -->
+<section class="mb-4" aria-label="Top and lowest crop analysis">
+    <div class="district-highlight mb-3" id="highestDistrictBody">
+        <div class="text-muted">Upload your CSV dataset to identify the highest productivity district.</div>
+    </div>
+
+    <div class="row g-3">
+        <div class="col-12 col-lg-6">
+            <div class="chart-card table-card">
+                <h2 class="h6 fw-bold mb-3"><i class="bi bi-arrow-up-circle-fill text-agri me-1"></i>Top 10 Most Productive Crops</h2>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle">
+                        <thead>
+                            <tr>
+                                <th style="width: 52px;">#</th>
+                                <th>Crop</th>
+                                <th class="text-end">Avg. Productivity</th>
+                                <th class="text-end">Records</th>
+                            </tr>
+                        </thead>
+                        <tbody id="topCropsBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12 col-lg-6">
+            <div class="chart-card table-card">
+                <h2 class="h6 fw-bold mb-3"><i class="bi bi-arrow-down-circle-fill text-danger me-1"></i>Lowest 10 Productive Crops</h2>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle">
+                        <thead>
+                            <tr>
+                                <th style="width: 52px;">#</th>
+                                <th>Crop</th>
+                                <th class="text-end">Avg. Productivity</th>
+                                <th class="text-end">Records</th>
+                            </tr>
+                        </thead>
+                        <tbody id="lowestCropsBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="chart-card table-card mt-3">
+        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+            <h2 class="h6 fw-bold mb-0"><i class="bi bi-table text-agri me-1"></i>District-wise Crop Performance</h2>
+            <a href="{% url 'analysis' %}" class="small fw-semibold">Open full Data Analysis <i class="bi bi-arrow-right"></i></a>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead>
+                    <tr>
+                        <th>District</th>
+                        <th>Top Performing Crop</th>
+                        <th class="text-end">Top Crop Productivity</th>
+                        <th class="text-end">District Avg.</th>
+                        <th class="text-end">Crop Count</th>
+                    </tr>
+                </thead>
+                <tbody id="districtCropBody"></tbody>
+            </table>
+        </div>
+    </div>
+</section>
+
+<!-- 5. ML Model Performance -->
+<section class="chart-card mb-4" aria-label="Machine learning model performance">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h2 class="h5 fw-bold mb-0"><i class="bi bi-cpu-fill text-agri me-1"></i>Random Forest Model Performance</h2>
+            <div class="small text-muted">
+                {% if model_eval.available %}
+                    Evaluated on {{ model_eval.eval_scope }} using <code>crop_yield_model.pkl</code>
+                {% else %}
+                    {{ model_eval.reason }}
+                {% endif %}
+            </div>
+        </div>
+        <a href="{% url 'model_performance' %}" class="btn btn-agri-outline btn-sm">
+            View Detailed Evaluation <i class="bi bi-arrow-right ms-1"></i>
+        </a>
+    </div>
+
+    <div class="row g-3 align-items-stretch">
+        <div class="col-12 col-lg-7">
+            <div class="row g-3 h-100">
+                <div class="col-6">
+                    <div class="metric-tile metric-tile-primary">
+                        <div class="kpi-label">R² Score</div>
+                        <div class="kpi-value">{% if model_eval.available %}{{ model_eval.metrics.r2 }}{% else %}—{% endif %}</div>
+                        <div class="kpi-sub">{% if model_eval.available %}{{ model_eval.metrics.r2_percent }}% variance explained{% else %}Requires CSV dataset{% endif %}</div>
+                    </div>
+                </div>
+                <div class="col-6">
+                    <div class="metric-tile">
+                        <div class="kpi-label">MAE</div>
+                        <div class="kpi-value">{% if model_eval.available %}{{ model_eval.metrics.mae }}{% else %}—{% endif %}</div>
+                        <div class="kpi-sub">Mean Absolute Error</div>
+                    </div>
+                </div>
+                <div class="col-6">
+                    <div class="metric-tile">
+                        <div class="kpi-label">MSE</div>
+                        <div class="kpi-value">{% if model_eval.available %}{{ model_eval.metrics.mse }}{% else %}—{% endif %}</div>
+                        <div class="kpi-sub">Mean Squared Error</div>
+                    </div>
+                </div>
+                <div class="col-6">
+                    <div class="metric-tile">
+                        <div class="kpi-label">RMSE</div>
+                        <div class="kpi-value">{% if model_eval.available %}{{ model_eval.metrics.rmse }}{% else %}—{% endif %}</div>
+                        <div class="kpi-sub">Root Mean Squared Error</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-lg-5">
+            <div class="h-100 p-3 rounded-3 border" style="background: var(--surface-soft);">
+                <div class="small fw-bold text-uppercase text-muted mb-2">Feature Importance (Live from Model)</div>
+                <div style="position: relative; height: 180px;">
+                    <canvas id="featureImpChart"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- 6. Recent Prediction History -->
+<section class="chart-card table-card" aria-label="Recent prediction history">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h2 class="h5 fw-bold mb-0"><i class="bi bi-clock-history text-agri me-1"></i>Recent Prediction History</h2>
+            <div class="small text-muted">Showing latest {{ recent_predictions|length }} of {{ total_user_predictions }} saved prediction{{ total_user_predictions|pluralize }}</div>
+        </div>
+        <a href="{% url 'history' %}" class="btn btn-agri-outline btn-sm">View All History</a>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Year</th>
+                    <th>District</th>
+                    <th>Crop</th>
+                    <th class="text-end">Area</th>
+                    <th class="text-end">Predicted Productivity</th>
+                    <th>Date</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in recent_predictions %}
+                    <tr>
+                        <td class="text-muted fw-semibold">#{{ item.pk }}</td>
+                        <td>{{ item.year }}</td>
+                        <td>{{ item.district_label }}</td>
+                        <td>{{ item.crop_label }}</td>
+                        <td class="text-end">{{ item.area|floatformat:2 }}</td>
+                        <td class="text-end fw-bold text-agri">{{ item.predicted_productivity|floatformat:2 }}</td>
+                        <td class="text-muted">{{ item.created_at|date:"M d, Y H:i" }}</td>
+                        <td class="text-end">
+                            <div class="d-inline-flex gap-1">
+                                <a href="{% url 'output' item.pk %}" class="btn btn-sm btn-agri-outline">View</a>
+                                <form method="post" action="{% url 'delete_record' item.pk %}" class="m-0">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="next" value="{% url 'dashboard' %}">
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td colspan="8" class="text-center text-muted py-4">
+                            No predictions saved yet. <a href="{% url 'input' %}" class="fw-semibold">Run your first prediction</a>.
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+{{ dashboard|json_script:"dashboard-initial-data" }}
+{{ model_info.feature_importances|json_script:"model-feature-importance" }}
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script src="{% static 'predictor/js/dashboard_charts.js' %}"></script>
+<script>
+    const dashData = JSON.parse(document.getElementById("dashboard-initial-data").textContent);
+    const featImp = JSON.parse(document.getElementById("model-feature-importance").textContent);
+    window.CropDashboard.initDashboardCharts(dashData, "{% url 'dashboard_data_api' %}");
+    window.CropDashboard.renderFeatureImportance("featureImpChart", featImp);
+</script>
+{% endblock %}

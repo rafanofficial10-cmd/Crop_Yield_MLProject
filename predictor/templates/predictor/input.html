@@ -1,0 +1,134 @@
+{% extends "predictor/base.html" %}
+{% block title %}Predict Input · Crop Yield Predictor{% endblock %}
+
+{% block content %}
+<div class="grid-2">
+    <section class="card">
+        <span class="pill">Input Page</span>
+        <h1 class="card-title">Enter Crop Parameters</h1>
+        <p class="card-subtitle">Provide <code>x = [Year, District, Crop, Area]</code> to predict <code>y = Productivity</code>.</p>
+
+        <form method="post" id="prediction-form" novalidate>
+            {% csrf_token %}
+
+            {% if form.non_field_errors %}
+                <div class="alert alert-error" style="margin-bottom: 16px;">
+                    {% for error in form.non_field_errors %}{{ error }}{% endfor %}
+                </div>
+            {% endif %}
+
+            <div class="form-grid">
+                {% for field in form %}
+                    <div class="field">
+                        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                        {{ field }}
+                        {% if field.help_text %}
+                            <span class="help-text">{{ field.help_text }}</span>
+                        {% endif %}
+                        {% if field.errors %}
+                            <ul class="error-list">
+                                {% for error in field.errors %}<li>{{ error }}</li>{% endfor %}
+                            </ul>
+                        {% endif %}
+                    </div>
+                {% endfor %}
+            </div>
+
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary" id="submit-btn">Predict Productivity</button>
+                <button type="reset" class="btn btn-secondary">Clear</button>
+            </div>
+        </form>
+
+        <div class="hint-box">
+            <strong>Tip for label names:</strong> Because <code>crop_yield_model.pkl</code> stores numeric codes for <strong>District (0–13)</strong> and <strong>Crop (0–21)</strong> without an embedded encoder, you can put the real names in <code>predictor/label_mappings.json</code> and they will appear automatically in the dropdowns above.
+        </div>
+    </section>
+
+    <aside class="card">
+        <h2 class="section-heading">Model Overview</h2>
+        <ul class="spec-list" style="margin-top: 0;">
+            <li class="spec-item">
+                <span class="spec-label">Estimator</span>
+                <span class="spec-value">{{ model_info.algorithm }}</span>
+            </li>
+            <li class="spec-item">
+                <span class="spec-label">Trees (n_estimators)</span>
+                <span class="spec-value">{{ model_info.n_estimators }}</span>
+            </li>
+            <li class="spec-item">
+                <span class="spec-label">Target</span>
+                <span class="spec-value">{{ model_info.target_column }}</span>
+            </li>
+            <li class="spec-item">
+                <span class="spec-label">Year Range</span>
+                <span class="spec-value">{{ model_info.year_range }}</span>
+            </li>
+        </ul>
+
+        <h3 class="section-heading" style="margin-top: 22px;">Feature Importance</h3>
+        <div class="importance-list">
+            {% for item in model_info.feature_importances %}
+                <div class="importance-row">
+                    <div class="importance-meta">
+                        <span>{{ item.name }}</span>
+                        <span>{{ item.value }}%</span>
+                    </div>
+                    <div class="bar-track">
+                        <div class="bar-fill" style="width: {{ item.value }}%;"></div>
+                    </div>
+                </div>
+            {% endfor %}
+        </div>
+    </aside>
+</div>
+
+{% if recent_predictions %}
+    <section class="card mt-24">
+        <h2 class="section-heading">Your Recent Predictions</h2>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Year</th>
+                        <th>District</th>
+                        <th>Crop</th>
+                        <th>Area</th>
+                        <th>Predicted Productivity</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in recent_predictions %}
+                        <tr>
+                            <td>{{ item.created_at|date:"M d, Y H:i" }}</td>
+                            <td>{{ item.year }}</td>
+                            <td>{{ item.district_label }} ({{ item.district_code }})</td>
+                            <td>{{ item.crop_label }} ({{ item.crop_code }})</td>
+                            <td>{{ item.area|floatformat:2 }}</td>
+                            <td><strong>{{ item.predicted_productivity|floatformat:2 }}</strong></td>
+                            <td>
+                                <a href="{% url 'output' item.pk %}">View</a>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    const form = document.getElementById("prediction-form");
+    const submitBtn = document.getElementById("submit-btn");
+    if (form && submitBtn) {
+        form.addEventListener("submit", function () {
+            submitBtn.disabled = true;
+            submitBtn.textContent = "Running model...";
+        });
+    }
+</script>
+{% endblock %}

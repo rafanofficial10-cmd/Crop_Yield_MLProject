@@ -1,0 +1,72 @@
+{% extends "predictor/base.html" %}
+{% block title %}Login · Crop Yield Predictor{% endblock %}
+
+{% block content %}
+<div class="grid-auth">
+    <section class="card">
+        <span class="pill">Welcome Back</span>
+        <h1 class="card-title">Login</h1>
+        <p class="card-subtitle">Sign in to access the prediction form and view your saved outputs.</p>
+
+        <form method="post" novalidate>
+            {% csrf_token %}
+            {% if next %}
+                <input type="hidden" name="next" value="{{ next }}">
+            {% endif %}
+
+            {% if form.non_field_errors %}
+                <div class="alert alert-error" style="margin-bottom: 16px;">
+                    {% for error in form.non_field_errors %}{{ error }}{% endfor %}
+                </div>
+            {% endif %}
+
+            {% for field in form %}
+                <div class="field">
+                    <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                    {% if field.errors %}
+                        <ul class="error-list">
+                            {% for error in field.errors %}<li>{{ error }}</li>{% endfor %}
+                        </ul>
+                    {% endif %}
+                </div>
+            {% endfor %}
+
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary btn-full">Sign In</button>
+            </div>
+        </form>
+
+        <div class="auth-footer">
+            New here? <a href="{% url 'register' %}">Create an account</a>
+        </div>
+    </section>
+
+    <aside class="card card-hero">
+        <div>
+            <span class="pill pill-light">Workflow</span>
+            <h2 class="card-title">Predict in Seconds</h2>
+            <p>Once signed in, enter your agricultural parameters on the Input page and review the predicted <strong>Productivity</strong> along with tree-level spread on the Output page.</p>
+        </div>
+
+        <ul class="spec-list">
+            <li class="spec-item">
+                <span class="spec-label">Training Years</span>
+                <span class="spec-value">{{ model_info.year_range }}</span>
+            </li>
+            <li class="spec-item">
+                <span class="spec-label">District Codes</span>
+                <span class="spec-value">{{ model_info.district_range }}</span>
+            </li>
+            <li class="spec-item">
+                <span class="spec-label">Crop Codes</span>
+                <span class="spec-value">{{ model_info.crop_range }}</span>
+            </li>
+            <li class="spec-item">
+                <span class="spec-label">Area Range</span>
+                <span class="spec-value">{{ model_info.area_range }}</span>
+            </li>
+        </ul>
+    </aside>
+</div>
+{% endblock %}
